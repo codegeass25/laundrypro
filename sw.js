@@ -1,4 +1,4 @@
-const cache = 'laundrypro-' + self.registration.scope + '-v1.0.1-sms-maintenance'
+const cache = 'laundrypro-' + self.registration.scope + '-v1.0.2-sms-link'
 const files = [
   './',
   'index.html',

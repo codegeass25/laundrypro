@@ -243,14 +243,14 @@ async function smsPage(k) {
  <h3>Notification Events</h3>${s.events.map((e) => toggle(eventNames[e.event], 'evt_' + e.event, e.enabled)).join('')}
  ${field('Reminder interval (days)', 'days', s.days, 'number', 'required min=1 max=365')}${btn('SMS Templates', 'templates', 'message-square-more')}${btn('SMSGate Configuration', 'gateway', 'settings')}`
       : k === 'templates'
-        ? `<div class="auto">${ico('link')} Full tracking link included in every SMS</div>
-           <small>Use {name}, {ticket}, {total}, {paid} and {balance}. Use {amount} for payments only. Keep {balance} in Ready. The private {tracking_url} always appears once on the last line.</small>
+        ? `<div class="auto">${ico('link')} Every SMS includes a tracking link</div>
+           <small>Use {name}, {ticket}, {total}, {paid} and {balance}. Use {amount} for payments only. Keep {balance} in Ready. The last line shows {tracking_url} without https://.</small>
            ${s.events
              .map(
                (e) => `<section class="sms-template">
              ${label(eventNames[e.event], '<textarea name="tpl_' + e.event + '" rows="3" maxlength="480" required>' + esc(e.template) + '</textarea>')}
              <div class="section"><small data-size></small>${e.defaultTemplate ? btn('Use default', 'default-' + e.event, 'rotate-cw', 'plain') : ''}</div>
-             <div class="sms-example"><small>Example · link hidden</small><div data-copy></div></div>
+             <div class="sms-example"><small>Example · private code hidden</small><div data-copy></div></div>
            </section>`,
              )
              .join('')}`
@@ -272,7 +272,7 @@ async function smsPage(k) {
  <small>Temporary send failures retry automatically with increasing delays. A status check does not send another SMS.</small>
  ${btn('Check saved gateway', 'probe', 'wifi')}${btn('Notification Events', 'sms', 'bell')}`
   frame(pages[k][0], panel('<form class="stack">' + view + submit() + '</form>'), 'more')
-  if (k === 'templates') templatePreview(s.events, s.linkLength)
+  if (k === 'templates') templatePreview(s.events, s.linkLength, s.linkPrefix)
   formHandler($('form'), async (d) => {
     const next = { ...s, ...d }
     next.simNumber = Number(next.simNumber || 0)
@@ -286,7 +286,7 @@ async function smsPage(k) {
     await savePage('sms', next, k)
   })
 }
-function templatePreview(events, linkLength) {
+function templatePreview(events, linkLength, linkPrefix) {
   const example = {
     name: 'Maria',
     ticket: 'L-000123',
@@ -302,9 +302,8 @@ function templatePreview(events, linkLength) {
     input.oninput = () => {
       const copy =
         input.value
-          .replace(/\{(\w+)\}/g, (token, k) =>
-            k === 'tracking_url' ? '' : Object.hasOwn(example, k) ? example[k] : token,
-          )
+          .replace(/(?:https?:\/\/\s*)?\{tracking_url\}/gi, ' ')
+          .replace(/\{(\w+)\}/g, (token, k) => (Object.hasOwn(example, k) ? example[k] : token))
           .replace(/\s+/g, ' ')
           .trim() + (input.value.includes('{tracking_url}') ? '' : ' Track:')
       const text = copy + '\n' + 'x'.repeat(linkLength || 73)
@@ -312,7 +311,7 @@ function templatePreview(events, linkLength) {
       const segments = text.length <= (gsm ? 160 : 70) ? 1 : Math.ceil(text.length / (gsm ? 153 : 67))
       $('[data-size]', box).textContent =
         'Example · about ' + segments + ' SMS ' + (segments === 1 ? 'part' : 'parts')
-      $('[data-copy]', box).textContent = copy + '\n[Full tracking URL]'
+      $('[data-copy]', box).textContent = copy + '\n' + (linkPrefix ? linkPrefix + '[code]' : '[Tracking URL]')
     }
     if (reset)
       reset.onclick = () => {
