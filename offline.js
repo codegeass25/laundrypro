@@ -13,8 +13,23 @@ async function localOp(method, ...args) {
     tx.onabort = () => reject(Error('Device storage unavailable. Check saved orders before retrying.'))
   })
 }
-const pending = async () =>
-  (await localOp('getAll')).filter((x) => x.uid === session?.uid).sort((a, b) => a.time - b.time)
+const pending = async () => {
+  const uid = session?.uid
+  if (!uid) return []
+  const entries = await localOp('getAll')
+  if (uid.includes(':')) {
+    const owner = uid.split(':')[0]
+    for (const item of entries) {
+      if (
+        item.uid?.split(':')[0] === owner &&
+        Number(item.uid.split(':')[1] || 0) < Number(uid.split(':')[1]) &&
+        session?.uid === uid
+      )
+        await localOp('delete', item.key)
+    }
+  }
+  return entries.filter((x) => x.uid === uid).sort((a, b) => a.time - b.time)
+}
 async function vaultKey() {
   return crypto.subtle.importKey(
     'raw',

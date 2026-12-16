@@ -243,14 +243,39 @@ async function smsPage(k) {
  <h3>Notification Events</h3>${s.events.map((e) => toggle(eventNames[e.event], 'evt_' + e.event, e.enabled)).join('')}
  ${field('Reminder interval (days)', 'days', s.days, 'number', 'required min=1 max=365')}${btn('SMS Templates', 'templates', 'message-square-more')}${btn('SMSGate Configuration', 'gateway', 'settings')}`
       : k === 'templates'
-        ? `<small>Available fields are {name}, {ticket}, {total}, {paid}, {balance} and {tracking_url}. Use {amount} for payments only. Include the link in Received and Ready, and the balance in Ready.</small>${s.events.map((e) => label(eventNames[e.event], '<textarea name="tpl_' + e.event + '" rows="4" maxlength="480" required>' + esc(e.template) + '</textarea>')).join('')}`
+        ? `<div class="auto">${ico('link')} Full tracking link included in every SMS</div>
+           <small>Use {name}, {ticket}, {total}, {paid} and {balance}. Use {amount} for payments only. Keep {balance} in Ready. The private {tracking_url} always appears once on the last line.</small>
+           ${s.events
+             .map(
+               (e) => `<section class="sms-template">
+             ${label(eventNames[e.event], '<textarea name="tpl_' + e.event + '" rows="3" maxlength="480" required>' + esc(e.template) + '</textarea>')}
+             <div class="section"><small data-size></small>${e.defaultTemplate ? btn('Use default', 'default-' + e.event, 'rotate-cw', 'plain') : ''}</div>
+             <div class="sms-example"><small>Example · link hidden</small><div data-copy></div></div>
+           </section>`,
+             )
+             .join('')}`
         : `<h3>${s.configured ? 'Credentials saved' : 'Setup required'}</h3><small>${s.connection ? esc(s.connection.msg) + ' · ' + dt(s.connection.time) : 'Connection not checked'}</small>
  ${field('API base URL', 'endpoint', s.endpoint, 'url', 'required')}${field('Gateway username', 'username', '', 'text', 'autocomplete="off"')}${field('Gateway password', 'password', '', 'password', 'autocomplete="new-password"')}<small>Leave both blank to keep saved credentials.</small>${field('Device ID (optional)', 'device', s.device)}
- ${select('Recipient format', 'format', ['E.164', 'Local'], s.format)}${field('Maximum attempts', 'attempts', s.attempts, 'number', 'min=1 max=10 required')}${field('Initial retry delay (seconds)', 'delay', s.delay, 'number', 'min=5 max=3600 required')}
+ ${select('Recipient format', 'format', ['E.164', 'Local'], s.format)}
+ ${select(
+   'Sending SIM',
+   'simNumber',
+   [
+     [0, 'Use SMSGate settings'],
+     [1, 'SIM 1'],
+     [2, 'SIM 2'],
+   ],
+   s.simNumber || 0,
+ )}
+ <small>On a dual-SIM phone choose the SIM with SMS service. Carrier rules for links still apply.</small>
+ ${field('Maximum send attempts', 'attempts', s.attempts, 'number', 'min=1 max=10 required')}${field('Initial retry delay (seconds)', 'delay', s.delay, 'number', 'min=5 max=3600 required')}
+ <small>Temporary send failures retry automatically with increasing delays. A status check does not send another SMS.</small>
  ${btn('Check saved gateway', 'probe', 'wifi')}${btn('Notification Events', 'sms', 'bell')}`
   frame(pages[k][0], panel('<form class="stack">' + view + submit() + '</form>'), 'more')
+  if (k === 'templates') templatePreview(s.events, s.linkLength)
   formHandler($('form'), async (d) => {
     const next = { ...s, ...d }
+    next.simNumber = Number(next.simNumber || 0)
     for (const key of ['days', 'delay', 'attempts']) next[key] = +next[key]
     if (k === 'sms') next.enabled = !!d.enabled
     next.events = s.events.map((e) => ({
@@ -261,14 +286,90 @@ async function smsPage(k) {
     await savePage('sms', next, k)
   })
 }
+function templatePreview(events, linkLength) {
+  const example = {
+    name: 'Maria',
+    ticket: 'L-000123',
+    total: '250',
+    paid: '100',
+    balance: '150',
+    amount: '100',
+  }
+  for (const e of events) {
+    const input = $('[name=tpl_' + e.event + ']'),
+      box = input.closest('section')
+    const reset = $('[data-act=default-' + e.event + ']', box)
+    input.oninput = () => {
+      const copy =
+        input.value
+          .replace(/\{(\w+)\}/g, (token, k) =>
+            k === 'tracking_url' ? '' : Object.hasOwn(example, k) ? example[k] : token,
+          )
+          .replace(/\s+/g, ' ')
+          .trim() + (input.value.includes('{tracking_url}') ? '' : ' Track:')
+      const text = copy + '\n' + 'x'.repeat(linkLength || 73)
+      const gsm = /^[A-Za-z0-9 .,!?():;'"+\-=\/@#$%&*\n]*$/.test(text)
+      const segments = text.length <= (gsm ? 160 : 70) ? 1 : Math.ceil(text.length / (gsm ? 153 : 67))
+      $('[data-size]', box).textContent =
+        'Example · about ' + segments + ' SMS ' + (segments === 1 ? 'part' : 'parts')
+      $('[data-copy]', box).textContent = copy + '\n[Full tracking URL]'
+    }
+    if (reset)
+      reset.onclick = () => {
+        input.value = e.defaultTemplate
+        input.oninput()
+      }
+    input.oninput()
+  }
+}
+async function reviewReset() {
+  if (syncing || (await pending()).length)
+    throw Error('Resolve pending transactions on this device before resetting.')
+  const p = await api('reset-preview')
+  pop(
+    'Reset Operational Data',
+    `<div class="reset-totals">
+     ${row('Orders', p.orders)}${row('Payments', p.payments + ' · ' + php(p.collected))}${row('Customers', p.customers)}${row('SMS records', p.notifications)}${row('Timers', p.timers)}</div>
+     <p>This deletes all orders, payments, tracking links, timers, SMS jobs and SMS history. Old tickets will stop working. Customer records will also be deleted unless you turn on Keep customer directory.</p>
+     ${toggle('Keep customer directory', 'keepCustomers', false)}
+     ${toggle('Restart tickets at L-000001', 'restartTickets', false)}
+     <small>Accounts, rates, credentials, templates, settings, backups and audit history stay in place. A verified backup is made first.</small>
+     <div class="warning">Finish syncing all devices first. Everyone will be signed out. Old offline transactions cannot sync after reset. Messages already accepted by SMSGate may still arrive.</div>
+     ${field('Administrator password', 'password', '', 'password', 'autocomplete="current-password" required')}
+     ${field('Type RESET to confirm', 'confirmation', '', 'text', 'pattern="RESET" required autocomplete="off" autocapitalize="characters"')}`,
+    async (d) => {
+      if (syncing || (await pending()).length) throw Error('Resolve pending transactions first.')
+      const result = await api('reset-operational-data', {
+        password: d.password,
+        confirmation: d.confirmation,
+        keepCustomers: !!d.keepCustomers,
+        restartTickets: !!d.restartTickets,
+        fingerprint: p.fingerprint,
+      })
+      session = null
+      login()
+      pop(
+        'Reset complete',
+        '<p>Sign in again to start a new set of orders.</p><p>Safety backup</p><strong>' +
+          esc(result.guard) +
+          '</strong>' +
+          btn('Back to login', 'close', 'check', 'primary'),
+      )
+    },
+    'Reset Operational Data',
+  )
+  $('button[type=submit]', modal).classList.add('destructive')
+}
 async function logs() {
-  const rows = await api('logs')
+  let rows = await api('logs')
   frame(
     'SMS Activity Logs',
     `<div class="stack">${search('Ticket, customer or message…')}<div class="grid2">${select('Queue status', 'status', ['All', 'Queued', 'Sending', 'Accepted', 'Sent', 'Delivered', 'Failed', 'Retrying', 'Cancelled'])}${select('Event', 'event', [['', 'All'], ...Object.entries(eventNames)])}</div>${btn('Export CSV', 'export', 'download')}<div class="stack" id="list"></div></div>`,
     'more',
   )
+  const listElement = $('#list')
   function draw() {
+    const expanded = new Set($$('details[open]', listElement).map((v) => v.dataset.logId))
     const val = (k) => $('[name=' + k + ']').value
     const list = rows.filter(
       (r) =>
@@ -279,10 +380,11 @@ async function logs() {
     $('#list').innerHTML =
       list
         .map((r) =>
-          panel(`<div class="section"><b>${r.ticket} · ${esc(r.name)}</b><span class="badge s1">${r.state}</span></div>
- <small>${dt(r.created)} · ${esc(r.phone)}</small><strong>${eventNames[r.event]}</strong>${esc(r.body)}
- ${row('Attempts', r.attempts)}${row('Gateway', esc(r.response) || '—')}${r.error ? '<div class="error">' + esc(r.error) + '</div>' : ''}${r.due ? row(r.reconcile ? 'Next check' : 'Next attempt', dt(r.due)) : ''}
- <details><summary>Activity history</summary>${r.history.map((h) => row(dt(h.stamp), esc(h.state + ' ' + h.response + ' ' + h.error))).join('')}</details>`),
+          panel(`<div class="section"><b>${r.ticket} · ${esc(r.name)}</b><span class="badge sms-state ${r.state === 'Failed' ? 'destructive' : r.state === 'Delivered' ? 's4' : r.state === 'Retrying' ? 's0' : 's1'}">${r.reconcile && r.state === 'Retrying' ? 'Checking' : esc(r.state)}</span></div>
+ <small>${dt(r.created)} · ${esc(r.phone)}</small><strong>${eventNames[r.event]}</strong>
+ <div class="sms-example">${esc(r.body.replace('[private link]', '[Tracking URL hidden for privacy]'))}</div>
+ ${row('Send attempts', r.attempts)}${row('Gateway', esc(r.response) || '—')}${r.error ? '<div class="' + (r.due ? 'warning' : 'error') + '">' + esc(r.error) + '</div>' : ''}${r.due ? row(r.reconcile ? 'Next status check' : r.attempts ? 'Automatic retry' : 'Scheduled', dt(r.due, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })) : ''}
+ <details data-log-id="${esc(r.id)}" ${expanded.has(r.id) ? 'open' : ''}><summary>Activity history</summary>${r.history.map((h) => row(dt(h.stamp), esc(h.state + ' ' + h.response + ' ' + h.error))).join('')}</details>`),
         )
         .join('') || empty('No matching notifications.')
     $('[data-act=export]').onclick = () =>
@@ -317,6 +419,23 @@ async function logs() {
   }
   $$('input,select', app).forEach((e) => (e.oninput = draw))
   draw()
+  async function refreshLogs() {
+    if (!listElement.isConnected || !session) return
+    if (!document.hidden && navigator.onLine) {
+      try {
+        const next = await api('logs')
+        if (!listElement.isConnected) return
+        if (JSON.stringify(next) !== JSON.stringify(rows)) {
+          rows = next
+          draw()
+        }
+      } catch (e) {
+        if (listElement.isConnected) toast('Could not refresh SMS activity. Retrying automatically.')
+      }
+    }
+    if (listElement.isConnected) setTimeout(refreshLogs, 15000)
+  }
+  setTimeout(refreshLogs, 15000)
 }
 async function audit() {
   const rows = await api('audit')
@@ -339,9 +458,11 @@ async function backups() {
   const list = await api('backups')
   frame(
     'Backup & Maintenance',
-    `<div class="stack">${btn('Create Backup', 'backup', 'database-backup', 'primary')}${panel(list.map((r, i) => menu(dt(r.time), 'restore:' + i, 'archive-restore', 'Restore · ' + Math.ceil(r.size / 1024) + ' KB')).join('') || empty('No backups yet.'))}</div>`,
+    `<div class="stack">${btn('Create Backup', 'backup', 'database-backup', 'primary')}${panel(list.map((r, i) => menu(dt(r.time), 'restore:' + i, 'archive-restore', 'Restore · ' + Math.ceil(r.size / 1024) + ' KB')).join('') || empty('No backups yet.'))}
+     ${panel('<h3>Reset Operational Data</h3><small>Clear test transactions before opening the shop. A verified backup is created first. You can keep your customer directory.</small>' + btn('Reset Operational Data', 'reviewReset', 'trash-2', 'outline destructive'))}</div>`,
     'more',
   )
+  $('[data-act=reviewReset]').onclick = reviewReset
   $$('[data-act^="restore:"]').forEach(
     (b) =>
       (b.onclick = () => {
