@@ -189,6 +189,10 @@ function frame(title, html, back = '') {
   window.scrollTo(0, 0)
 }
 function login() {
+  if (location.pathname === '/' && /^#[a-z0-9]{12}$/i.test(location.hash)) {
+    location.replace(apiBase + '/track' + location.hash)
+    return
+  }
   modal.close()
   modal.replaceChildren()
   activeOrder = null
@@ -199,6 +203,11 @@ function login() {
  <div class="identity">${brand}<h3>Laundry Shop POS & Monitoring</h3></div>
  <form class="stack"><label class="inputIcon">${ico('user-round')}<input name="username" placeholder="Username" autocomplete="username" required maxlength="48"></label>
  <label class="inputIcon">${ico('lock-keyhole')}<input name="password" placeholder="Password" type="password" autocomplete="current-password" required>${btn('', 'eye', 'eye', 'round')}</label><div id="error" role="alert" class="error"></div>${submit('Login', 'arrow-right')}${btn('Install App (PWA)', 'install', 'download', 'plain')}</form></section>`
+  const tracker = document.createElement('a')
+  tracker.className = 'outline'
+  tracker.href = apiBase + '/track'
+  tracker.textContent = 'Track my laundry'
+  $('.login form').prepend(tracker)
   formHandler($('form'), async (data) => {
     session = await api('login', data)
     config = await api('config')

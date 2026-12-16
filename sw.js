@@ -1,6 +1,5 @@
-const cache = 'laundrypro-' + self.registration.scope + '-v1.0.2-sms-link'
+const cache = 'laundrypro-' + self.registration.scope + '-v1.0.3-sms-test'
 const files = [
-  './',
   'index.html',
   'manifest.json',
   'style.css',
@@ -41,6 +40,11 @@ self.addEventListener('activate', (e) =>
   ),
 )
 self.addEventListener('fetch', (e) => {
+  // The online home page can be the customer tracker. Never cache a private code or order.
+  if (e.request.method === 'GET' && e.request.url === self.registration.scope) {
+    e.respondWith(fetch(e.request).catch(async () => (await caches.open(cache)).match('index.html')))
+    return
+  }
   if (e.request.method === 'GET' && shell.has(e.request.url))
     e.respondWith(caches.open(cache).then(async (c) => (await c.match(e.request)) || fetch(e.request)))
 })

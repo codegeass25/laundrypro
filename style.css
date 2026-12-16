@@ -359,6 +359,31 @@ details[open] summary:after {
 }
 .grid2,
 .metrics,
+.staff-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 650;
+}
+#track-code input {
+  letter-spacing: 0.06em;
+}
+.login form:has(> a.outline) {
+  gap: 10px;
+}
+.login form > a.outline {
+  background: #ffffffd9;
+}
+@media (max-height: 760px) {
+  .login:has(form > a.outline) .scene {
+    height: 164px;
+  }
+  .login:has(form > a.outline) .scene .machine {
+    max-height: 155px;
+  }
+}
 .trackCols {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

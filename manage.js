@@ -235,6 +235,68 @@ const eventNames = {
   claimed: 'Laundry Claimed',
   reminder: 'Unclaimed Reminder',
 }
+const trackingFormats = [
+  ['direct', 'One tap (?c=)'],
+  ['code', 'Domain and separate code'],
+]
+function testSmsDialog(s, mode) {
+  if (!s.configured) return toast('Save your SMSGate credentials first.')
+  if (!s.testMessages?.[mode]) return toast('Check the public tracking domain on the server.')
+  const key = crypto.randomUUID()
+  pop(
+    'Test SMS',
+    `
+    <small>Send one real SMS using your saved gateway and SIM. This works even when automated messages are off. No order is created.</small>
+    ${field('Your mobile number', 'phone', '', 'tel', 'required maxlength="28" placeholder="09XX XXX XXXX" autocomplete="tel"')}
+    ${select('Test link format', 'linkMode', trackingFormats, mode)}
+    <div class="sms-example"><small>Message preview</small><div id="test-copy"></div></div>
+    <small>Tap the link on your phone. A successful test opens the confirmation page without using customer data.</small>`,
+    async (d, form) => {
+      const mobile = normalize(d.phone)
+      if (!mobile) throw Error('Enter a valid Philippine mobile number.')
+      const result = await api('sms-test', { phone: mobile, linkMode: d.linkMode }, key)
+      if (!modal.open || !form.isConnected) return
+      pop(
+        'Test SMS',
+        `<div class="sms-example" role="status" id="test-state"></div>
+        <small>Checking status never sends another SMS.</small>
+        ${btn('Check status', 'testStatus', 'refresh-cw')}${btn('Done', 'close', 'check', 'primary')}`,
+      )
+      const card = $('#test-state', modal),
+        button = $('[data-act=testStatus]', modal)
+      let count = 0,
+        timer
+      const current = () => card.isConnected && modal.open
+      function show(r) {
+        card.textContent = r.state + ' · ' + r.recipient + '\n' + r.detail
+        button.hidden = !r.canCheck
+        if (r.canCheck && count < 8) timer = setTimeout(checkStatus, 5000)
+      }
+      async function checkStatus() {
+        clearTimeout(timer)
+        if (!current() || button.disabled) return
+        button.disabled = true
+        count++
+        try {
+          const status = await api('sms-test/' + key)
+          if (current()) show(status)
+        } catch (e) {
+          if (current()) showError(e)
+        } finally {
+          button.disabled = false
+        }
+      }
+      button.onclick = checkStatus
+      show(result)
+    },
+    'Send test SMS',
+  )
+  const format = $('[name=linkMode]', modal)
+  format.onchange = () => {
+    $('#test-copy', modal).textContent = s.testMessages[format.value]
+  }
+  format.onchange()
+}
 async function smsPage(k) {
   const s = await api('sms')
   const view =
@@ -244,17 +306,21 @@ async function smsPage(k) {
  ${field('Reminder interval (days)', 'days', s.days, 'number', 'required min=1 max=365')}${btn('SMS Templates', 'templates', 'message-square-more')}${btn('SMSGate Configuration', 'gateway', 'settings')}`
       : k === 'templates'
         ? `<div class="auto">${ico('link')} Every SMS includes a tracking link</div>
-           <small>Use {name}, {ticket}, {total}, {paid} and {balance}. Use {amount} for payments only. Keep {balance} in Ready. The last line shows {tracking_url} without https://.</small>
+           <small>Use {name}, {ticket}, {total}, {paid} and {balance}. Use {amount} for payments only. Keep {balance} in Ready. The app adds {tracking_url} once at the end. SMS text uses no slashes.</small>
            ${s.events
              .map(
                (e) => `<section class="sms-template">
              ${label(eventNames[e.event], '<textarea name="tpl_' + e.event + '" rows="3" maxlength="480" required>' + esc(e.template) + '</textarea>')}
              <div class="section"><small data-size></small>${e.defaultTemplate ? btn('Use default', 'default-' + e.event, 'rotate-cw', 'plain') : ''}</div>
-             <div class="sms-example"><small>Example · private code hidden</small><div data-copy></div></div>
+             <div class="sms-example"><small>Example · demo code</small><div data-copy></div></div>
            </section>`,
              )
              .join('')}`
         : `<h3>${s.configured ? 'Credentials saved' : 'Setup required'}</h3><small>${s.connection ? esc(s.connection.msg) + ' · ' + dt(s.connection.time) : 'Connection not checked'}</small>
+ ${select('Tracking link format', 'linkMode', trackingFormats, s.linkMode || 'direct')}
+ <div class="sms-example" id="tracking-format"></div>
+ ${btn('Test SMS', 'testSms', 'message-square-more')}
+ <small>Test on your own number without creating an order. Save changes to use this format for customer messages.</small>
  ${field('API base URL', 'endpoint', s.endpoint, 'url', 'required')}${field('Gateway username', 'username', '', 'text', 'autocomplete="off"')}${field('Gateway password', 'password', '', 'password', 'autocomplete="new-password"')}<small>Leave both blank to keep saved credentials.</small>${field('Device ID (optional)', 'device', s.device)}
  ${select('Recipient format', 'format', ['E.164', 'Local'], s.format)}
  ${select(
@@ -272,7 +338,16 @@ async function smsPage(k) {
  <small>Temporary send failures retry automatically with increasing delays. A status check does not send another SMS.</small>
  ${btn('Check saved gateway', 'probe', 'wifi')}${btn('Notification Events', 'sms', 'bell')}`
   frame(pages[k][0], panel('<form class="stack">' + view + submit() + '</form>'), 'more')
-  if (k === 'templates') templatePreview(s.events, s.linkLength, s.linkPrefix)
+  if (k === 'templates') templatePreview(s.events, s.trackingExample)
+  if (k === 'gateway') {
+    const format = $('[name=linkMode]', app)
+    format.onchange = () => {
+      $('#tracking-format').textContent =
+        s.testMessages?.[format.value]?.split('\n').slice(1).join('\n') || 'Tracking domain unavailable.'
+    }
+    format.onchange()
+    $('[data-act=testSms]', app).onclick = () => testSmsDialog(s, format.value)
+  }
   formHandler($('form'), async (d) => {
     const next = { ...s, ...d }
     next.simNumber = Number(next.simNumber || 0)
@@ -286,7 +361,16 @@ async function smsPage(k) {
     await savePage('sms', next, k)
   })
 }
-function templatePreview(events, linkLength, linkPrefix) {
+function templatePreview(events, trackingExample) {
+  const domain = trackingExample?.split(/[?\n]/)[0]
+  const pasted =
+    domain &&
+    new RegExp(
+      '(?:https?://)?' +
+        domain.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') +
+        '(?:/track\\?t=[\\w-]*|(?:\\?c=|#)[\\w-]*)?',
+      'gi',
+    )
   const example = {
     name: 'Maria',
     ticket: 'L-000123',
@@ -301,17 +385,19 @@ function templatePreview(events, linkLength, linkPrefix) {
     const reset = $('[data-act=default-' + e.event + ']', box)
     input.oninput = () => {
       const copy =
-        input.value
-          .replace(/(?:https?:\/\/\s*)?\{tracking_url\}/gi, ' ')
+        (pasted ? input.value.replace(pasted, ' ') : input.value)
+          .replace(/(?:(?:https?:\/\/|\?c=|#)\s*)?\{tracking_url\}/gi, ' ')
           .replace(/\{(\w+)\}/g, (token, k) => (Object.hasOwn(example, k) ? example[k] : token))
+          .replace(/https?:\/\//gi, '')
+          .replace(/\/+/g, ' - ')
           .replace(/\s+/g, ' ')
           .trim() + (input.value.includes('{tracking_url}') ? '' : ' Track:')
-      const text = copy + '\n' + 'x'.repeat(linkLength || 73)
+      const text = copy + '\n' + (trackingExample || '[Tracking URL unavailable]')
       const gsm = /^[A-Za-z0-9 .,!?():;'"+\-=\/@#$%&*\n]*$/.test(text)
       const segments = text.length <= (gsm ? 160 : 70) ? 1 : Math.ceil(text.length / (gsm ? 153 : 67))
       $('[data-size]', box).textContent =
         'Example · about ' + segments + ' SMS ' + (segments === 1 ? 'part' : 'parts')
-      $('[data-copy]', box).textContent = copy + '\n' + (linkPrefix ? linkPrefix + '[code]' : '[Tracking URL]')
+      $('[data-copy]', box).textContent = text
     }
     if (reset)
       reset.onclick = () => {
@@ -381,7 +467,7 @@ async function logs() {
         .map((r) =>
           panel(`<div class="section"><b>${r.ticket} · ${esc(r.name)}</b><span class="badge sms-state ${r.state === 'Failed' ? 'destructive' : r.state === 'Delivered' ? 's4' : r.state === 'Retrying' ? 's0' : 's1'}">${r.reconcile && r.state === 'Retrying' ? 'Checking' : esc(r.state)}</span></div>
  <small>${dt(r.created)} · ${esc(r.phone)}</small><strong>${eventNames[r.event]}</strong>
- <div class="sms-example">${esc(r.body.replace('[private link]', '[Tracking URL hidden for privacy]'))}</div>
+ <div class="sms-example">${esc(r.body.replace('[private link]', '[Private tracking link]'))}</div>
  ${row('Send attempts', r.attempts)}${row('Gateway', esc(r.response) || '—')}${r.error ? '<div class="' + (r.due ? 'warning' : 'error') + '">' + esc(r.error) + '</div>' : ''}${r.due ? row(r.reconcile ? 'Next status check' : r.attempts ? 'Automatic retry' : 'Scheduled', dt(r.due, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })) : ''}
  <details data-log-id="${esc(r.id)}" ${expanded.has(r.id) ? 'open' : ''}><summary>Activity history</summary>${r.history.map((h) => row(dt(h.stamp), esc(h.state + ' ' + h.response + ' ' + h.error))).join('')}</details>`),
         )
