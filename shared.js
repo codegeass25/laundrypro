@@ -34,7 +34,7 @@ const amounts = (o) =>
   row('Amount Paid', php(o.paid)) +
   row('Balance', php(o.total - o.paid), o.total > o.paid ? 'red' : 'green')
 function timeline(o, vertical = false) {
-  return `<div class="timeline ${vertical ? 'vertical' : ''}">${names.map((n, i) => `<div class="stage ${i < o.status ? 'done' : i === o.status ? 'current' : ''}"><span class="dot">${ico(i < o.status ? 'check' : symbols[i], 18)}</span><div>${n}${o.history[i] ? '<small>' + (vertical ? stamp : time)(o.history[i].stamp) + '</small>' : ''}</div></div>`).join('')}</div>`
+  return `<div class="timeline ${vertical ? 'vertical' : ''}">${names.map((n, i) => `<div class="stage ${i < o.status ? 'done' : i === o.status ? 'current' : ''}"><span class="dot">${ico(i < o.status ? 'check' : symbols[i], 18)}</span><div>${n}${o.history.find((x) => x.status === i) ? '<small>' + (vertical ? stamp : time)(o.history.find((x) => x.status === i).stamp) + '</small>' : i < o.status ? '<small>Skipped</small>' : ''}</div></div>`).join('')}</div>${o.batches?.length ? '<section class="panel"><h3>Batch progress</h3>' + o.batches.map((b) => row('Batch ' + b.seq, esc(b.label))).join('') + '</section>' : ''}`
 }
 let nt
 function toast(s) {

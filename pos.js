@@ -142,6 +142,7 @@ async function newOrder(cid) {
  <h3>${ico('washing-machine')} Service Type</h3><div class="serviceGrid">${services.map((s, i) => btn(`<b>${unit[s.unit]}</b><small>${esc(s.name)}<br>${php(s.rate)} / ${s.unit}${s.minimum ? '<br>Min ' + php(s.minimum) : ''}</small>`, 'service:' + s.id, iconUnit[s.unit], i ? 'service' : 'service active')).join('')}</div>
  <h3 id="qtyLabel"></h3><div class="stepper">${btn('', 'minus', 'minus', 'round')}<input type="number" name="quantity" value="1" min=".001" max="999" inputmode="decimal" required aria-label="Quantity">${btn('', 'plus', 'plus', 'round')}</div>
  ${extras.length ? `<details><summary>${ico('plus')} Additional Services</summary>${extras.map((s) => field(esc(s.name) + ' · ' + php(s.rate), 'extra' + s.id, 0, 'number', 'min=0 max=999 step=1')).join('')}</details>` : ''}
+ ${floorUI.plan()}
  </div><div class="stack"><article class="panel" id="summary"></article>${paymentFields()}
  ${field('Estimated completion · Manila', 'eta', eta, 'datetime-local', 'required')}${field('Notes (optional)', 'notes', '', 'text', 'maxlength=500')}
  </div><div class="checkout">${submit('Create Order')}</div></form>`,
@@ -191,6 +192,7 @@ async function newOrder(cid) {
       }
   }
   drawCustomer()
+  floorUI.bindPlan(form)
   $('[data-act=inlineCustomer]').onclick = () => {
     selected = null
     drawCustomer(true)
@@ -246,6 +248,7 @@ async function newOrder(cid) {
       customer: selected?.id,
       profile: selected ? { name: selected.name, phone: selected.phone } : validateCustomer(d),
       items: lines(),
+      batches: floorUI.batches(form, service.unit, lines()[0].qty),
       eta: Date.parse(d.eta + ':00+08:00'),
       notes: d.notes,
       payment: payment.read(),
@@ -262,12 +265,13 @@ async function order(id) {
  <div class="section"><div><strong>${esc(o.name)}</strong><br>${esc(o.phone)}</div><a class="round green" href="tel:${o.phone}">${ico('phone')}</a></div>
  <div>${lineItems(o)}${amounts(o)}${row('Payment', payState(o))}${row('Estimated ready', stamp(o.eta))}${o.notes ? row('Notes', esc(o.notes)) : ''}</div>`)}
  ${timeline(o)}
- ${o.status < 5 ? btn('Update Status', 'advance', 'refresh-cw') : ''}
+ ${o.status < 5 ? btn('Queue & batches', 'operations:' + id, 'layers') : ''}
+ ${o.status === 4 ? btn('Claim order', 'advance', 'check-check', 'primary') : ''}
  ${o.automated ? '<div class="auto">' + ico('message-square-more') + ' SMS Notifications · Automated</div>' : ''}
  ${unpaid ? btn('Record Payment', 'payment', 'wallet', 'primary') : ''}
  ${btn('View Digital Ticket', 'ticket:' + id, 'ticket')}
  ${prefs.enabled ? btn('Print / Reprint Ticket', 'print', 'printer') : ''}
- ${[1, 2].includes(o.status) ? btn(o.timer ? timerText(o.timer) : 'Start manual timer', 'timer', 'timer') : ''}
+ ${o.timer ? btn(timerText(o.timer), 'timer', 'timer') : ''}
  <details><summary>Payment history</summary>${paymentRows(o.payments)}</details>
  <details><summary>Status history</summary>${o.history.map((h) => row(names[h.status] + '<small>' + dt(h.stamp) + '</small>', esc(h.username) + '<small>' + esc(h.remarks) + '</small>')).join('')}</details></div>`,
     'orders',

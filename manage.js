@@ -14,6 +14,178 @@ function csv(name, rows) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 15000)
 }
+function operationsReport(d) {
+  const mins = (n) => (n === null ? 'No data' : n + ' min')
+  const peak = Math.max(...d.hours)
+  const times = d.hours.map((v, i) => [String(i).padStart(2, '0') + ':00', v]).filter((x) => x[1])
+  const header = [
+    ['Known intake weight (kg)', d.weight],
+    ['Unweighed batches', d.unknown],
+    ['Mean wait to start', mins(d.wait)],
+    ['Mean receipt to ready', mins(d.turnaround)],
+    [
+      'Busiest intake hours',
+      times
+        .filter((x) => x[1] === peak)
+        .map((x) => x[0])
+        .join(', ') || 'No data',
+    ],
+  ]
+  const machines = d.machines.map((m) => [
+    m.code,
+    m.utilization,
+    m.occupied,
+    m.idle,
+    m.down,
+    m.cycles,
+    m.washKg,
+    m.dryKg,
+  ])
+  const clock = (t) => (t ? dt(t) : '')
+  const html =
+    '<div id="floorData" class="stack floorReport" hidden>' +
+    panel(
+      '<h2>Operations</h2>' +
+        header.map((x) => row(...x)).join('') +
+        '<small>Known intake weight counts each batch once. Stage kg count completed wash and dry cycles separately. Utilization measures occupied time during available service hours, including pauses and unloading.</small>',
+    ) +
+    panel(
+      '<h2>Machines</h2>' +
+        (d.machines
+          .map((m) =>
+            row(
+              esc(m.code) +
+                ' · ' +
+                m.utilization +
+                '%<small>' +
+                m.cycles +
+                ' cycles · Wash ' +
+                m.washKg +
+                ' kg · Dry ' +
+                m.dryKg +
+                ' kg</small>',
+              m.occupied + ' min occupied<small>' + m.idle + ' idle · ' + m.down + ' down (min)</small>',
+            ),
+          )
+          .join('') || empty('No machines')),
+    ) +
+    panel(
+      '<h2>Operator activity</h2>' +
+        d.operators.map((x) => row(esc(x.username), x.actions + ' actions')).join('') +
+        '<h3>Intake by hour</h3>' +
+        times.map((x) => row(...x)).join(''),
+    ) +
+    panel(
+      '<h2>Cycle history</h2>' +
+        d.cycles
+          .map((c) =>
+            row(
+              esc(c.code) +
+                ' · ' +
+                c.phase +
+                ' · ' +
+                c.grams / 1000 +
+                ' kg<small>' +
+                esc(c.program) +
+                ' · ' +
+                esc(c.username) +
+                '</small>',
+              (clock(c.started) || 'Loaded') + '<small>' + (clock(c.finished) || 'Open') + '</small>',
+            ),
+          )
+          .join(''),
+    ) +
+    panel(
+      '<h2>Movement history</h2>' +
+        d.moves
+          .map((x) =>
+            row(
+              esc(x.action) + '<small>' + clock(x.stamp) + ' · ' + esc(x.username) + '</small>',
+              esc(
+                [x.oid ? 'L-' + String(x.oid).padStart(6, '0') + ' B' + x.seq : '', x.source, x.destination]
+                  .filter(Boolean)
+                  .join(' → '),
+              ) +
+                '<small>' +
+                esc(x.reason) +
+                '</small>',
+            ),
+          )
+          .join(''),
+    ) +
+    '</div>'
+  return {
+    html,
+    rows: [
+      [],
+      ...header,
+      [],
+      [
+        'Machine',
+        'Utilization %',
+        'Occupied min',
+        'Idle min',
+        'Down min',
+        'Finished cycles',
+        'Wash kg',
+        'Dry kg',
+      ],
+      ...machines,
+      [],
+      ['Operator', 'Actions'],
+      ...d.operators.map((x) => [x.username, x.actions]),
+      [],
+      ['Manila hour', 'Tickets'],
+      ...times,
+      [],
+      [
+        'Machine',
+        'Order',
+        'Batch',
+        'Stage',
+        'kg',
+        'Program',
+        'Loaded',
+        'Start',
+        'Default min',
+        'Extra min',
+        'Paused ms',
+        'Finished',
+        'Released',
+        'Operator',
+      ],
+      ...d.cycles.map((c) => [
+        c.code,
+        c.oid,
+        c.seq,
+        c.phase,
+        c.grams / 1000,
+        c.program,
+        clock(c.loaded),
+        clock(c.started),
+        c.minutes,
+        c.extra,
+        c.pause_ms,
+        clock(c.finished),
+        clock(c.released),
+        c.username,
+      ]),
+      [],
+      ['Time', 'Actor', 'Ticket ID', 'Batch', 'Machine', 'Action', 'Source', 'Destination', 'Reason'],
+      ...d.moves.map((x) => [
+        clock(x.stamp),
+        x.username,
+        x.oid,
+        x.seq,
+        x.code,
+        x.action,
+        x.source,
+        x.destination,
+        x.reason,
+      ]),
+    ],
+  }
+}
 async function reports() {
   frame(
     'Reports',
@@ -39,6 +211,7 @@ async function reports() {
   async function load() {
     dates()
     const r = await api('reports?from=' + el.from.value + '&to=' + el.to.value)
+    const ops = operationsReport(r.operations)
     const breakdown = (title, rows) =>
       panel(
         '<h2>' +
@@ -58,7 +231,8 @@ async function reports() {
     $('#results').innerHTML =
       `<div class="sales">${ico('coins', 42)}<div><b>${php(r.collected)}</b>Payments collected</div></div>
  <h3>${r.from} – ${r.to} · Manila</h3>
- <div class="tabs">${['Sales', 'Laundry', 'Payments'].map((s, i) => btn(s, 'tab' + i, '', i ? '' : 'active')).join('')}</div>
+ <div class="tabs reportTabs">${['Sales', 'Laundry', 'Payments', 'Operations'].map((s, i) => btn(s, 'tab' + i, '', i ? '' : 'active')).join('')}</div>
+ ${ops.html}
  <div class="stack" id="saleData">${panel(row('Total orders', r.orders.length) + row('Completed', r.completed) + row('Pending', r.orders.length - r.completed) + row('Order value', php(r.total)) + row('Outstanding now', php(r.balance)) + '<small>Orders received in this period. Collections include payments on earlier orders.</small>')}
  ${panel('<h2>Collections</h2><div class="chart">' + (values.map(([k, v]) => `<div><small>${php(v)}</small><i style="height:${Math.round((v / max) * 112) + 2}px"></i><b>${k}</b></div>`).join('') || empty('No collections yet.')) + '</div>')}
  ${breakdown('Payment Methods', r.methods)}${breakdown('Services', r.services)}</div>
@@ -68,7 +242,7 @@ async function reports() {
       (b, i) =>
         (b.onclick = () => {
           $$('.tabs button').forEach((x) => x.classList.toggle('active', b === x))
-          ;['sale', 'laundry', 'payment'].forEach((k, j) => ($('#' + k + 'Data').hidden = i !== j))
+          ;['sale', 'laundry', 'payment', 'floor'].forEach((k, j) => ($('#' + k + 'Data').hidden = i !== j))
         }),
     )
     $('[data-act=csv]').onclick = () =>
@@ -102,6 +276,7 @@ async function reports() {
         [],
         ['Method', 'Count', 'Collected'],
         ...r.methods.map((s) => [s.name, s.count, s.total / 100]),
+        ...ops.rows,
       ])
     $('[data-act=reportPrint]').onclick = () => window.print()
   }
@@ -115,6 +290,9 @@ async function reports() {
 }
 function more() {
   const items = [
+    'orders',
+    'reports',
+    'machines',
     'customers',
     'services',
     'users',
@@ -236,6 +414,7 @@ const eventNames = {
   reminder: 'Unclaimed Reminder',
 }
 const trackingFormats = [
+  ['none', 'No links · text only'],
   ['direct', 'One tap (?c=)'],
   ['code', 'Domain and separate code'],
 ]
@@ -305,8 +484,8 @@ async function smsPage(k) {
  <h3>Notification Events</h3>${s.events.map((e) => toggle(eventNames[e.event], 'evt_' + e.event, e.enabled)).join('')}
  ${field('Reminder interval (days)', 'days', s.days, 'number', 'required min=1 max=365')}${btn('SMS Templates', 'templates', 'message-square-more')}${btn('SMSGate Configuration', 'gateway', 'settings')}`
       : k === 'templates'
-        ? `<div class="auto">${ico('link')} Every SMS includes a tracking link</div>
-           <small>Use {name}, {ticket}, {total}, {paid} and {balance}. Use {amount} for payments only. Keep {balance} in Ready. The app adds {tracking_url} once at the end. SMS text uses no slashes.</small>
+        ? `<div class="auto">${ico('link')} ${s.linkMode === 'none' ? 'Text only · links removed' : 'Every SMS includes a tracking link'}</div>
+           <small>Use {name}, {ticket}, {total}, {paid} and {balance}. Use {amount} for payments only. Keep {balance} in Ready. ${s.linkMode === 'none' ? 'Tracking placeholders are omitted from outgoing messages.' : 'The app adds {tracking_url} once at the end.'}</small>
            ${s.events
              .map(
                (e) => `<section class="sms-template">
@@ -392,7 +571,9 @@ function templatePreview(events, trackingExample) {
           .replace(/\/+/g, ' - ')
           .replace(/\s+/g, ' ')
           .trim() + (input.value.includes('{tracking_url}') ? '' : ' Track:')
-      const text = copy + '\n' + (trackingExample || '[Tracking URL unavailable]')
+      const text = trackingExample
+        ? copy + '\n' + trackingExample
+        : copy.replace(/\s*(?:track(?: it here)?|show this ticket|your ticket|ticket)\s*:$/i, '')
       const gsm = /^[A-Za-z0-9 .,!?():;'"+\-=\/@#$%&*\n]*$/.test(text)
       const segments = text.length <= (gsm ? 160 : 70) ? 1 : Math.ceil(text.length / (gsm ? 153 : 67))
       $('[data-size]', box).textContent =

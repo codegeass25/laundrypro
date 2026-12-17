@@ -1,8 +1,12 @@
-const cache = 'laundrypro-' + self.registration.scope + '-v1.0.4-mobile-home'
+const cache = 'laundrypro-' + self.registration.scope + '-v2.0-operations'
 const files = [
   'index.html',
   'manifest.json',
   'style.css',
+  'operations.css',
+  'operations.js',
+  'assets/illustrations/dryer.svg',
+  'assets/illustrations/combo.svg',
   'shared.js',
   'offline.js',
   'printer.js',

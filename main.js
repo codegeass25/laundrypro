@@ -9,6 +9,8 @@ async function go(k, arg = '') {
   const handlers = {
     home,
     orders: laundry,
+    operations: (arg) => floorUI.open('queue', arg),
+    machines: (arg) => floorUI.open('machines', arg),
     new: newOrder,
     order,
     ticket: showTicket,
@@ -49,6 +51,7 @@ async function go(k, arg = '') {
   }
 }
 async function act(key, arg) {
+  if (key.startsWith('op-')) return floorUI.act(key.slice(3), arg)
   switch (key) {
     case 'close':
       modal.close()

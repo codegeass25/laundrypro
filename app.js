@@ -54,6 +54,8 @@ const numProps = 'step="0.01" min="0" inputmode="decimal"'
 const pages = {
   home: ['Home', 'house'],
   orders: ['Laundry', 'clipboard-list'],
+  operations: ['Queue', 'layers'],
+  machines: ['Machines', 'washing-machine'],
   new: ['New Order', 'plus'],
   reports: ['Reports', 'chart-column'],
   more: ['More', 'menu'],
@@ -154,15 +156,17 @@ function formHandler(el, fn) {
   }
 }
 function pop(title, html, fn, ok = 'Save') {
-  modal.innerHTML = `<div class="section"><h2>${title}</h2>${btn('', 'close', 'x', 'round')}</div><form class="stack">${html}<div class="error" role="alert"></div>${fn ? submit(ok) : ''}</form>`
+  modal.className = ''
+  modal.innerHTML = `<div class="section"><h2 id="dialogHeading">${title}</h2>${btn('', 'close', 'x', 'round')}</div><form class="stack">${html}<div class="error" role="alert"></div>${fn ? submit(ok) : ''}</form>`
+  modal.scrollTop = 0
   if (!modal.open) modal.showModal()
   if (fn) formHandler($('form', modal), fn)
 }
-const navItems = () => ['home', 'orders', 'new', isAdmin() ? 'reports' : 'customers', 'more']
+const navItems = () => ['home', 'operations', 'new', 'machines', 'more']
 function frame(title, html, back = '') {
   const nav = (n) =>
     btn(
-      `<span>${pages[n][0]}</span>`,
+      `<span>${pages[n][0]}</span>${n === 'operations' ? '<b class="qCount" hidden></b>' : ''}`,
       n,
       pages[n][1],
       (current === n ? 'selected ' : '') + (n === 'new' ? 'navPlus' : ''),
@@ -172,6 +176,8 @@ function frame(title, html, back = '') {
     'home',
     'new',
     'orders',
+    'operations',
+    'machines',
     'customers',
     'reports',
     'sms',
@@ -186,9 +192,11 @@ function frame(title, html, back = '') {
  <div class="wideTitle"><h1>${a ? 'Dashboard' : esc(title)}</h1><small>${dt(Date.now())} · ${esc(session.username)}</small></div></header>
  <section class="content"><div id="error" class="error" role="alert"></div>${html}</section></div><nav>${navItems().map(nav).join('')}</nav>`
   connection()
+  floorUI.frameReady()
   window.scrollTo(0, 0)
 }
 function login() {
+  floorUI.clear()
   if (location.pathname === '/' && /^#[a-z0-9]{12}$/i.test(location.hash)) {
     location.replace(apiBase + '/track' + location.hash)
     return
@@ -241,8 +249,10 @@ async function home() {
      '',
    )}</div>${menu('Unclaimed · ' + d.late, 'orders:late', 'clock', 'Ready beyond reminder interval')}</article>
  </section><section class="stack"><article class="panel"><div class="section"><h2>Laundry Orders</h2>${btn('View All', 'orders', 'arrow-right', 'plain')}</div>${orderRows(d.recent)}</article>
- <article class="panel"><h2>Machine Timers</h2>${d.timers.map((t) => menu(t.ticket, 'order:' + t.oid, symbols[t.stage], timerText(t))).join('') || empty('No active timers')}<div class="basket"><img src="assets/illustrations/basket.svg" alt=""><div><strong>Keep Clothes<br>Fresh & Clean!</strong><small>${esc(config.shop.name)}</small></div></div></article></section></div>`,
+ <div id="homeMachines"></div>${d.timers.length ? panel('<h2>Check legacy timers</h2>' + d.timers.map((t) => menu(t.ticket, 'operations:' + t.oid, symbols[t.stage], timerText(t))).join('')) : ''}</section></div>`,
   )
+  $('.dashboard > section').insertAdjacentHTML('beforeend', '<div id="homeQueues"></div>')
+  floorUI.home()
 }
 const timerText = (t) =>
   names[t.stage] +
