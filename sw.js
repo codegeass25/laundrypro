@@ -1,4 +1,4 @@
-const cache = 'laundrypro-' + self.registration.scope + '-v1.0.3-sms-test'
+const cache = 'laundrypro-' + self.registration.scope + '-v1.0.4-mobile-home'
 const files = [
   'index.html',
   'manifest.json',

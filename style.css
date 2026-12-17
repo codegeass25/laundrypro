@@ -357,8 +357,6 @@ summary::-webkit-details-marker {
 details[open] summary:after {
   transform: rotate(180deg);
 }
-.grid2,
-.metrics,
 .staff-link {
   display: flex;
   align-items: center;
@@ -370,20 +368,8 @@ details[open] summary:after {
 #track-code input {
   letter-spacing: 0.06em;
 }
-.login form:has(> a.outline) {
-  gap: 10px;
-}
-.login form > a.outline {
-  background: #ffffffd9;
-}
-@media (max-height: 760px) {
-  .login:has(form > a.outline) .scene {
-    height: 164px;
-  }
-  .login:has(form > a.outline) .scene .machine {
-    max-height: 155px;
-  }
-}
+.grid2,
+.metrics,
 .trackCols {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
